@@ -722,8 +722,10 @@ function clientBillingSection(c, only) {
     stP.appendChild(hs);
     var ws = el("div", "invwrap"),
       ts = document.createElement("table");
-    ts.className = "ptable";
+    ts.className = "ptable psum";
     var sh = document.createElement("tr");
+    sh.className = "ph";
+    var SL = ["", "Invoiced", "Paid", "Balance due", "Not yet billed", ""];
     ["Property", "Invoiced", "Paid", "Balance due", "Not yet billed", ""].forEach(function (x, i) {
       var th = document.createElement("th");
       th.textContent = x;
@@ -780,6 +782,7 @@ function clientBillingSection(c, only) {
         var td = document.createElement("td");
         td.textContent = v;
         if (i) td.className = "r";
+        if (SL[i] && v) td.setAttribute("data-l", SL[i]);
         tr.appendChild(td);
       });
       var sx = document.createElement("td");
@@ -802,6 +805,7 @@ function clientBillingSection(c, only) {
           td.textContent = v;
           td.style.fontWeight = "800";
           if (i) td.className = "r";
+          if (SL[i] && v) td.setAttribute("data-l", SL[i]);
           stt.appendChild(td);
         }
       );

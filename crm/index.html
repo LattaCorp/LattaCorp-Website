@@ -445,6 +445,15 @@ body.dock #rightcol>.rinbox .rcard .qacts{flex-direction:column}body.dock #right
 .chip.od{background:#fde2e0;color:#b3261e}.row.overdue{border-left-color:var(--red)}
 details summary{cursor:pointer;color:var(--forest);font-weight:600;margin-top:6px}
 .ptable{width:100%;border-collapse:collapse;background:#fff}.ptable th{background:var(--forest);color:#fff;text-align:left;padding:7px 8px;font-size:.82rem}.ptable td{padding:6px 8px;border-bottom:1px solid #e3eae0;font-size:.88rem;font-weight:400;color:var(--ink)}.ptable th.r,.ptable td.r{text-align:right}.ptable tr:hover td{background:#f4f9f2}.ptable td,.ptable th{white-space:nowrap}.ptable th:first-child,.ptable td:first-child{width:34px}
+/* Summary by property: the property column gets real room; on a phone each property becomes a small card */
+.ptable.psum th:first-child,.ptable.psum td:first-child{width:auto;min-width:170px;white-space:normal}
+@media(max-width:640px){.ptable.psum,.ptable.psum tbody{display:block}.ptable.psum tr.ph{display:none}
+.ptable.psum tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;padding:10px 12px;border-bottom:1px solid #e3eae0}
+.ptable.psum td{display:block;border:0;padding:0;white-space:normal;text-align:left!important;font-size:.95rem}
+.ptable.psum td:first-child{grid-column:1/-1;min-width:0;font-weight:700}
+.ptable.psum td[data-l]::before{content:attr(data-l);display:block;font-size:.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.ptable.psum td:empty{display:none}.ptable.psum td:last-child{grid-column:1/-1}.ptable.psum td:last-child .btn{width:100%}
+.ptable.psum tr.tot{background:#f4f9f2}}
 .itable td{padding:6px 8px 6px 0}.itable td:first-child{width:auto;color:var(--ink);font-weight:400;white-space:nowrap}.itable td.amt{text-align:right;white-space:nowrap;font-weight:600}
 .wxbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#e8f1fb;border:1px solid #b9d3ee;color:#1f4f7d;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
 .odchart{display:flex;flex-direction:column;gap:4px;margin:8px 0 6px}
@@ -1346,6 +1355,11 @@ html[data-theme="dark"] .agrline:hover{background:var(--dk199)}
 html[data-theme="dark"] .agrmeta{background:var(--dk70)}
 html[data-theme="dark"] .sigimg{background:var(--dk8);border:1px solid var(--dk13)}
 html[data-theme="dark"] .agrbody h3{color:var(--dk15)}
+@media(max-width:640px){
+html[data-theme="dark"] .ptable.psum tr{border-bottom:1px solid var(--dk64)}
+html[data-theme="dark"] .ptable.psum td[data-l]::before{color:var(--dk9)}
+html[data-theme="dark"] .ptable.psum tr.tot{background:var(--dk148)}
+}
 @media(max-width:700px){
 html[data-theme="dark"] #side{border-top:1px solid var(--dk13)}
 html[data-theme="dark"] #side button{border-top:4px solid transparent}
@@ -1432,7 +1446,7 @@ html[data-theme="dark"] :is(.exgrid thead th,.taxbox th,.ptable th){background:v
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=259"></script>
+<script src="app.js?v=260"></script>
 <script>if("serviceWorker"in navigator)addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{scope:"./"}).catch(function(){})});</script>
 </body>
 </html>
