@@ -346,6 +346,8 @@ td:last-child{white-space:pre-wrap;word-break:break-word}
 .itable td.ttl{font-weight:600}
 .grid4{display:grid;grid-template-columns:1fr 1.4fr .45fr .7fr;gap:0 12px}
 @media(max-width:520px){.grid4{grid-template-columns:1fr 1fr}}
+.grid5{display:grid;grid-template-columns:.85fr 1fr 1.3fr .45fr .7fr;gap:0 12px}
+@media(max-width:520px){.grid5{grid-template-columns:1fr 1fr}}
 .itable td.qty{text-align:center;white-space:nowrap;color:var(--muted)}
 .adjbox{margin:12px 0 4px;padding:10px 12px;border:1px solid var(--line,#d9e3d6);border-radius:10px}
 .adjbox>b{display:block;margin-bottom:2px}
@@ -1430,7 +1432,7 @@ html[data-theme="dark"] :is(.exgrid thead th,.taxbox th,.ptable th){background:v
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=258"></script>
+<script src="app.js?v=259"></script>
 <script>if("serviceWorker"in navigator)addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{scope:"./"}).catch(function(){})});</script>
 </body>
 </html>

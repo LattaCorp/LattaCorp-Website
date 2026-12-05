@@ -291,6 +291,7 @@ function openInvoiceForm(cid, ex) {
   var box = el("div"),
     rows = [];
   function blankRow(x) {
+    // the date alone doesn't count: every new line starts with the invoice date filled in
     return !x.t.input.value.trim() && !x.d.input.value.trim() && !x.q.input.value.trim() && !x.a.input.value.trim();
   }
   // keeps exactly one empty line at the bottom; a line left blank is removed once you move off it
@@ -308,7 +309,10 @@ function openInvoiceForm(cid, ex) {
     setTimeout(syncRows, 0);
   });
   function addRow() {
-    var r = el("div", "grid4"),
+    // each line keeps its own date (a visit's service date, or the invoice date for a line typed in);
+    // a line whose date wasn't changed by hand follows the invoice date
+    var r = el("div", "grid5"),
+      dt = fld("Date", "date", isd.input.value || today()),
       tt = fld("Title", "text", ""),
       d = fld("Description", "text", ""),
       q = fld("QTY", "text", ""),
@@ -317,19 +321,32 @@ function openInvoiceForm(cid, ex) {
     a.input.step = "0.01";
     a.input.inputMode = "decimal";
     a.input.title = "Negative = discount, 0 = no charge";
+    r.appendChild(dt);
     r.appendChild(tt);
     r.appendChild(d);
     r.appendChild(q);
     r.appendChild(a);
     box.appendChild(r);
-    rows.push({ el: r, t: tt, d: d, q: q, a: a });
+    var row = { el: r, dt: dt, t: tt, d: d, q: q, a: a, dateTouched: false };
+    dt.input.addEventListener("change", function () {
+      row.dateTouched = true;
+    });
+    rows.push(row);
   }
   p.appendChild(box);
+  isd.input.addEventListener("change", function () {
+    if (!isd.input.value) return;
+    rows.forEach(function (x) {
+      if (!x.dateTouched) x.dt.input.value = isd.input.value;
+    });
+  });
   if (ex)
     ex.items.forEach(function (it) {
       addRow();
       var x = rows[rows.length - 1];
       x.item = it;
+      x.dateTouched = true;
+      x.dt.input.value = it.service_date || (IV ? IV.issue_date : "") || "";
       x.t.input.value = it.title || "";
       x.d.input.value = it.description || "";
       x.q.input.value = it.qty || "";
@@ -358,7 +375,7 @@ function openInvoiceForm(cid, ex) {
         alert("Each line needs a title or description. (Leave the total empty or 0 for a no-charge line.)");
         return;
       }
-      var line = { title: tt, description: d, amount: a };
+      var line = { title: tt, description: d, amount: a, service_date: rows[i].dt.input.value || isd.input.value };
       if (q || IV) line.qty = q;
       if (rows[i].item) line._old = rows[i].item;
       items.push(line);
@@ -400,10 +417,9 @@ function openInvoiceForm(cid, ex) {
         delete x._old;
         if (o) {
           kept[o.id] = 1;
-          jobs2.push(sb.from("invoice_items").update({ title: x.title, description: x.description, qty: x.qty, amount: x.amount }).eq("id", o.id));
+          jobs2.push(sb.from("invoice_items").update({ service_date: x.service_date, title: x.title, description: x.description, qty: x.qty, amount: x.amount }).eq("id", o.id));
         } else {
           x.invoice_id = IV.id;
-          x.service_date = isd.input.value;
           if (pid0) x.address = paddr(pid0);
           jobs2.push(sb.from("invoice_items").insert(x));
         }
@@ -474,7 +490,6 @@ function openInvoiceForm(cid, ex) {
         var inv = r.data;
         items.forEach(function (x) {
           x.invoice_id = inv.id;
-          x.service_date = isd.input.value;
           if (pid) x.address = paddr(pid);
         });
         sb.from("invoice_items")
@@ -516,7 +531,7 @@ function openInvoiceForm(cid, ex) {
       if (!tt && !d && !q && isNaN(a)) return;
       a = isNaN(a) ? 0 : a;
       total += a;
-      items.push({ date: isd.input.value, title: tt, description: d, qty: q, amount: a });
+      items.push({ date: r.dt.input.value || isd.input.value, title: tt, description: d, qty: q, amount: a });
     });
     total = r2(total);
     show({
