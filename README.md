@@ -66,6 +66,7 @@ it rebuilds `crm/app.js` and bumps the version numbers so phones pick up the cha
 | Inventory | `24-inventory.js` |
 | Winter break, Reset schedule, re-spacing after a visit done on another day, Shift days, Catch up overdue | `33-schedule-tools.js` |
 | Open days (how busy each coming work day is; Schedule, Jobs, Leads, new-job form) | `34-open-days.js` |
+| Command bar ("mark everything on Oak St done") on the Schedule day view and the crew Route screen | `35-command-bar.js` (server side: `src/command.js`) |
 
 Screens, colors and layout (CSS) are in `crm/index.html`. `crm/sw.js` keeps the app installable and opening fast.
 Code style: formatted with Prettier (settings in `crm/src/.prettierrc`).
@@ -77,6 +78,13 @@ Code style: formatted with Prettier (settings in `crm/src/.prettierrc`).
 - Website forms save a lead to the database AND email it. The server code needs the secret `SUPABASE_SECRET_KEY` in Cloudflare (Settings > Variables and Secrets > Secret). Never put the secret key in GitHub.
 - Staff sign in with email and password (users in Supabase > Authentication > Users; public sign-ups off). Only emails in the `staff` table can see CRM data; Personnel is owners only.
 - Check status at `/api/health` (shows `crmKeySet: true` when the secret is set).
+
+### Command bar (AI)
+- Type or say a command on the Schedule day view (owners and office) or the crew Route screen. Foreman shows what it will change; nothing is saved until Confirm.
+- Crews: mark done, undo, add a note (only their own stops). Owners and office: also skip, move to another day, and add a to-do.
+- Notes go on the visit's client note, which prints on the invoice.
+- Uses Claude Haiku through the Claude API. Needs the secret `ANTHROPIC_API_KEY` in Cloudflare (Settings > Variables and Secrets > Secret); `/api/health` shows `commandKeySet: true` when it's there. Billing and the monthly spending limit are in the Claude Console.
+- `node test/command.test.mjs` checks the server side without calling the AI.
 
 ## Client portal (at `/portal/`)
 - Clients sign in with a one-time code emailed to them (no passwords; the code length is set in Supabase). The server (`src/worker.js`, `/api/portal/code`) only sends a

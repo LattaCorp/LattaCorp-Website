@@ -716,6 +716,25 @@ function renderDay(list, odCount) {
       return v.status === "scheduled";
     }),
     evs = eventsOn(d);
+  // command bar: "mark everything on Oak St done" (35-command-bar.js)
+  cmdBar(list, {
+    day: d,
+    flash: takeCmdFlash(),
+    stops: all.map(function (v) {
+      var j = byId(jobs, v.job_id);
+      return {
+        name: cname(v.client_id),
+        address: paddr(v.property_id),
+        status: v.status,
+        title: vKind(v) !== "visit" ? vTitle(v) : (j && j.title) || "",
+        ref: v
+      };
+    }),
+    after: function (msg) {
+      cmdFlash = msg;
+      render();
+    }
+  });
   if (evs.length) {
     var eh = el("div", "evlist");
     evs.forEach(function (ev) {
