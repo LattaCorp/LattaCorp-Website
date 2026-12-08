@@ -729,7 +729,7 @@ function renderDay(list, odCount) {
         title: vKind(v) !== "visit" ? vTitle(v) : (j && j.title) || "",
         ref: v
       };
-    }),
+    }).concat(cmdOtherStops(all, 200 - all.length)),
     after: function (msg) {
       cmdFlash = msg;
       render();
