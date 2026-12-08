@@ -25,7 +25,15 @@ let c = cleanActions(
   "crew", 3, "2026-12-08"
 );
 assert.deepEqual(c.actions, [{ type: "complete", stops: [1, 2], text: "gate locked", date: "" }]);
+
 assert.equal(c.reply, "Done.");
+// other open visits are listed separately; a done-on date in the future is refused
+const more = cleanStops([{ name: "A", address: "1 Putter Ct", status: "scheduled" }, { name: "B", address: "3 Putter Ct", other: true, date: "2026-12-01" }]);
+assert.ok(buildRequest("x", more, "owner", "2026-12-08", "2026-12-08").messages[0].content.includes("Other open visits"));
+assert.ok(buildRequest("x", more, "owner", "2026-12-08", "2026-12-08").messages[0].content.includes("2. B | 3 Putter Ct [next open visit, scheduled 2026-12-01]"));
+c = cleanActions({ actions: [{ type: "complete", stops: [2], date: "2026-12-05" }, { type: "complete", stops: [1], date: "2026-12-20" }] }, "owner", 2, "2026-12-08");
+assert.deepEqual(c.actions, [{ type: "complete", stops: [2], text: "", date: "2026-12-05" }]);
+
 
 // office: move needs a real future-or-today date; to-do needs text; note needs text
 c = cleanActions(

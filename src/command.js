@@ -16,7 +16,7 @@ export const ROLE_ACTIONS = {
 };
 
 const ACTION_HELP = {
-  complete: "complete: mark stops done (optional text = a note for the client, only if the command clearly gives one for those stops)",
+  complete: "complete: mark stops done. date = the day the work was actually done (YYYY-MM-DD, today or earlier) when the command says one (\"yesterday\", \"Saturday\", \"on the 3rd\"); leave it empty if it doesn't. Optional text = a note for the client, only if the command clearly gives one for those stops",
   undo: "undo: put done stops back to not done",
   note: "note: add a note for the client to stops that are already done (text required). For a stop not done yet, use complete with text instead",
   skip: "skip: mark stops skipped (not serviced, will not be billed)",
@@ -36,21 +36,26 @@ export function cleanStops(stops) {
     address: clip(s && s.address, 140),
     status: ["scheduled", "done", "skipped"].includes(s && s.status) ? s.status : "scheduled",
     title: clip(s && s.title, 80),
+    other: Boolean(s && s.other),
+    date: DATE_RE.test(String((s && s.date) || "")) ? String(s.date) : "",
   }));
 }
 
 export function buildRequest(text, stops, role, day, todayStr) {
   const allowed = ROLE_ACTIONS[role] || ROLE_ACTIONS.crew;
   const wd = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
-  const list = stops.length
-    ? stops.map((s) => `${s.n}. ${[s.name, s.address, s.title].filter(Boolean).join(" | ")} [${s.status}]`).join("\n")
-    : "(no stops this day)";
+  const line = (s) => `${s.n}. ${[s.name, s.address, s.title].filter(Boolean).join(" | ")} [${s.other ? "next open visit, scheduled " + s.date : s.status}]`;
+  const onDay = stops.filter((s) => !s.other), other = stops.filter((s) => s.other);
+  const list =
+    (onDay.length ? onDay.map(line).join("\n") : "(no stops this day)") +
+    (other.length ? "\n\nOther open visits (one per client job, for work done on a different day than scheduled):\n" + other.map(line).join("\n") : "");
   const system =
     "You turn short commands from a landscaping company's staff into actions in their scheduling app, Foreman. " +
     "You only pick from the numbered stops listed and the allowed actions. Never invent stops. " +
     "Match streets loosely (\"Oak St\", \"Oak Street\", \"oak\" are the same; ignore case and abbreviations like St/Ave/Blvd/Dr/Ct). " +
     "\"All\" or \"everything\" means every matching stop. If the command excludes stops (\"except 114\"), leave them out. " +
     "Skip stops that are already in the state asked for (don't complete a done stop). " +
+    "The schedule often doesn't match when lawns are really done, so when the command names clients, streets or communities that aren't among this day's stops, use the matching other open visits. Prefer this day's stops when both match. " +
     "Notes are shown to the client on their invoice, so keep them short and polite, and don't copy remarks about other stops into them. " +
     "If the command is unclear, matches nothing, or asks for something not allowed, return no actions and say why in reply. " +
     "Write reply as one short plain sentence in the same language as the command (English or Spanish). " +
@@ -109,7 +114,8 @@ export function cleanActions(input, role, nStops, todayStr) {
     if (!stops.length) continue;
     if (a.type === "move" && (!date || date < todayStr)) continue;
     if (a.type === "note" && !text) continue;
-    out.push({ type: a.type, stops, text: a.type === "complete" || a.type === "note" ? text : "", date: a.type === "move" ? date : "" });
+    if (a.type === "complete" && date > todayStr) continue;
+    out.push({ type: a.type, stops, text: a.type === "complete" || a.type === "note" ? text : "", date: a.type === "move" || a.type === "complete" ? date : "" });
   }
   return { actions: out, reply: clip(input && input.reply, 300) };
 }

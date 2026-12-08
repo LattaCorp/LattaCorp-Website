@@ -88,7 +88,7 @@ function cmdBar(host, ctx) {
       text: text,
       day: ctx.day,
       stops: ctx.stops.map(function (s) {
-        return { name: s.name, address: s.address, status: s.status, title: s.title };
+        return { name: s.name, address: s.address, status: s.status, title: s.title, other: !!s.other, date: s.date || "" };
       })
     }).then(function (r) {
       gb.disabled = false;
@@ -101,7 +101,7 @@ function cmdBar(host, ctx) {
   }
   function stopLine(n) {
     var s = ctx.stops[n - 1];
-    return s ? [s.name, s.address].filter(Boolean).join(" · ") : "";
+    return s ? [s.name, s.address].filter(Boolean).join(" · ") + (s.other ? " (was scheduled " + dshort(s.date) + ")" : "") : "";
   }
   function preview(actions, reply) {
     out.textContent = "";
@@ -126,6 +126,14 @@ function cmdBar(host, ctx) {
           : "New to-do" + (a.date ? " · due " + dshort(a.date) : "");
       var g = el("div", "cmdact");
       g.appendChild(el("b", null, h + (a.stops.length > 1 ? " (" + a.stops.length + ")" : "")));
+      if (a.type === "complete" && !ctx.crew) {
+        var days = {};
+        a.stops.forEach(function (n) {
+          var s = ctx.stops[n - 1];
+          if (s) days[cmdDoneDay(a, s.ref)] = 1;
+        });
+        g.appendChild(el("div", "note", "Done on " + Object.keys(days).sort().map(dshort).join(", ")));
+      }
       if (a.type === "todo") g.appendChild(el("div", null, a.text));
       else if (a.text) g.appendChild(el("div", "note", cmdT("Note for the client (shows on the invoice)", es) + ": “" + a.text + "”"));
       a.stops.forEach(function (n) {
@@ -141,7 +149,12 @@ function cmdBar(host, ctx) {
       (ctx.crew ? applyCrew : applyStaff)(actions, ctx).then(function (res) {
         inp.value = "";
         var msg = res.ok + " ✓ " + cmdT("done", es) + (res.fail ? " · " + res.fail + " " + cmdT("could not be saved", es) : "");
-        ctx.after(msg);
+        // done on a different day than planned: offer to line up each job's next visits from that day
+        if (res.moved && res.moved.length)
+          offerRespace(res.moved, function () {
+            ctx.after(msg);
+          });
+        else ctx.after(msg);
       });
     });
     acts.appendChild(ok);
@@ -220,9 +233,16 @@ function applyCrew(actions, ctx) {
   return cmdRun(list);
 }
 
+// the day a stop counts as done: the day the command named, else its own day if that has come, else today
+function cmdDoneDay(a, v) {
+  if (a.date) return a.date;
+  return v.scheduled_date <= today() ? v.scheduled_date : today();
+}
+
 /* ---- owners and office: the same saves as the Done / Skip / Move buttons on a visit card ---- */
 function applyStaff(actions, ctx) {
   var list = [],
+    moved = [],
     touchedBilling = false;
   function save(v, p) {
     return sb
@@ -284,19 +304,30 @@ function applyStaff(actions, ctx) {
       if (!s) return;
       var v = s.ref;
       if (a.type === "complete" && v.status === "scheduled") {
+        var day = cmdDoneDay(a, v);
         // a day that hasn't happened yet can't be marked done
-        if (v.scheduled_date > today()) {
+        if (day > today()) {
           list.push(function () {
             return false;
           });
           return;
         }
-        var p = { status: "done", completed_at: doneStamp(v.scheduled_date) };
+        // done on another day than planned: the visit moves to that day, like the Done button's "Done on" picker
+        var p = { status: "done", completed_at: doneStamp(day) },
+          shifted = day !== v.scheduled_date;
+        if (shifted) {
+          p.scheduled_date = day;
+          if (wxOn()) {
+            p.weather_from = null;
+            p.weather_batch = null;
+          }
+        }
         if (a.text) p.done_note = a.text;
         touchedBilling = true;
         list.push(function () {
           return save(v, p).then(function (good) {
             if (good === false) return false;
+            if (shifted) moved.push(v);
             callApi("/api/push", "client-visit", { id: v.id });
           });
         });
@@ -334,10 +365,53 @@ function applyStaff(actions, ctx) {
     });
   });
   return cmdRun(list).then(function (res) {
+    res.moved = moved;
     return (touchedBilling && !billErr ? loadUnbilled() : Promise.resolve()).then(function () {
       return res;
     });
   });
+}
+
+/* Owners and office do lawns as needed, so the schedule doesn't always match. Besides the day's stops, the
+   command bar also gets each active job's next open visit (overdue first), so "mark Putter done for Saturday"
+   works from any day. */
+function cmdOtherStops(onDayList, room) {
+  var t = today(),
+    from = addDays(t, -90),
+    to = addDays(t, 45),
+    taken = {},
+    best = {};
+  onDayList.forEach(function (v) {
+    taken[v.job_id] = 1;
+  });
+  visits.forEach(function (v) {
+    if (v.status !== "scheduled" || vKind(v) !== "visit" || taken[v.job_id]) return;
+    if (v.scheduled_date < from || v.scheduled_date > to) return;
+    var j = byId(jobs, v.job_id);
+    if (!j || j.status !== "active") return;
+    var b = best[v.job_id];
+    if (!b || v.scheduled_date < b.scheduled_date) best[v.job_id] = v;
+  });
+  return Object.keys(best)
+    .map(function (k) {
+      return best[k];
+    })
+    .sort(function (a, b) {
+      return a.scheduled_date < b.scheduled_date ? -1 : 1; // overdue first, then soonest
+    })
+    .slice(0, Math.max(0, room))
+    .map(function (v) {
+      var j = byId(jobs, v.job_id);
+      return {
+        name: cname(v.client_id),
+        address: paddr(v.property_id),
+        status: v.status,
+        title: (j && j.title) || "",
+        other: true,
+        date: v.scheduled_date,
+        ref: v
+      };
+    });
 }
 
 // what the last command did, shown under the bar after the screen redraws
