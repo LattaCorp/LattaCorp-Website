@@ -2,6 +2,7 @@ import { makeVapidKeys, sendPush } from "./push.js";
 import { stripe, stripeMode, verifyStripeSignature, cents, SURCHARGE_VERSION } from "./stripe.js";
 import { readEmail, looksLikeZelle, readZelle, fromBank, invoiceNumbers, findClients } from "./zelle.js";
 import { matchEmail } from "./portal-match.js";
+import { buildRequest, cleanActions, cleanStops, askClaude, MAX_TEXT } from "./command.js";
 // Latta Corp website server code (Cloudflare Worker).
 // The static website is served automatically. This file only handles form submissions sent to /api/submit:
 // it emails them to the business through Resend. Settings: TO_EMAIL (wrangler.jsonc) and RESEND_API_KEY (a secret
@@ -1614,6 +1615,35 @@ export async function runAutopay(env, opts = {}) {
   return out;
 }
 
+// ---- Command bar: "mark everything on Oak St done". Proposes actions only; the browser saves them after Confirm. ----
+export async function handleCommand(request, env) {
+  if (!env.ANTHROPIC_API_KEY) return json({ error: "The command bar isn't set up yet (ANTHROPIC_API_KEY is missing in Cloudflare)." }, 500);
+  if (!env.SUPABASE_SECRET_KEY) return json({ error: "The CRM key is not set up on the server." }, 500);
+  const user = await callerUser(request, env);
+  if (!user) return json({ error: "Please sign in again." }, 401);
+  let role = "";
+  const st = user.email ? await staffRow(env, user.email) : null;
+  if (st && (st.role === "owner" || st.role === "office")) role = st.role;
+  else {
+    const cr = await sbRest(env, `crew?select=id,active&user_id=eq.${user.id}`);
+    const row = cr.ok ? ((await cr.json()) || [])[0] : null;
+    if (row && row.active !== false) role = "crew";
+  }
+  if (!role) return json({ error: "Not allowed." }, 403);
+  let d; try { d = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  const text = String((d && d.text) || "").trim().slice(0, MAX_TEXT);
+  if (!text) return json({ error: "Type a command first." }, 400);
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(d.day || "")) ? String(d.day) : todayStr;
+  const stops = cleanStops(d.stops);
+  const r = await askClaude(env, buildRequest(text, stops, role, day, todayStr));
+  if (r.error) {
+    console.log("command failed", r.status || "", String(r.error).slice(0, 200));
+    return json({ error: r.status === 429 ? "Too many commands at once. Try again in a minute." : /credit|billing/i.test(r.error) ? "The AI account is out of credit. Add credit in the Claude Console." : "The AI couldn't answer. Try again." }, 502);
+  }
+  return json({ ok: true, role, ...cleanActions(r.input, role, stops.length, todayStr) });
+}
+
 export default {
   // emails routed to the Worker (the Zelle address)
   async email(message, env, ctx) {
@@ -1632,7 +1662,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/api/health") {
       // Safe status check (shows whether the settings exist, never their values).
-      return json({ ok: true, emailKeySet: Boolean(env.RESEND_API_KEY), crmKeySet: Boolean(env.SUPABASE_SECRET_KEY), turnstileSet: Boolean(env.TURNSTILE_SECRET_KEY), stripeSet: Boolean(env.STRIPE_SECRET_KEY), stripeWebhookSet: Boolean(env.STRIPE_WEBHOOK_SECRET), stripePublishableSet: Boolean(env.STRIPE_PUBLISHABLE_KEY), sendsTo: (env.TO_EMAIL || DEFAULT_TO) ? (env.TO_EMAIL || DEFAULT_TO).replace(/^(.).*(@.*)$/, "$1***$2") : null });
+      return json({ ok: true, emailKeySet: Boolean(env.RESEND_API_KEY), crmKeySet: Boolean(env.SUPABASE_SECRET_KEY), turnstileSet: Boolean(env.TURNSTILE_SECRET_KEY), stripeSet: Boolean(env.STRIPE_SECRET_KEY), stripeWebhookSet: Boolean(env.STRIPE_WEBHOOK_SECRET), stripePublishableSet: Boolean(env.STRIPE_PUBLISHABLE_KEY), commandKeySet: Boolean(env.ANTHROPIC_API_KEY), sendsTo: (env.TO_EMAIL || DEFAULT_TO) ? (env.TO_EMAIL || DEFAULT_TO).replace(/^(.).*(@.*)$/, "$1***$2") : null });
     }
     if (url.pathname === "/api/submit") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
@@ -1641,6 +1671,10 @@ export default {
     if (url.pathname === "/api/crew-login") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
       return handleCrewLogin(request, env);
+    }
+    if (url.pathname === "/api/command") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+      return handleCommand(request, env);
     }
     if (url.pathname === "/api/team") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);

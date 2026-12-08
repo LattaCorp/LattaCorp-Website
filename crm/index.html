@@ -375,6 +375,7 @@ td:last-child{white-space:pre-wrap;word-break:break-word}
 #crewapp h2{margin:4px 0 0;color:var(--forest)}
 .top:has(#topbtns:empty){display:none}
 .calnav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}.calnav b{font-size:1.1rem;color:var(--forest);flex:0 1 auto}
+.cmdbar{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0 12px}.cmdrow{display:flex;gap:6px;align-items:center}.cmdrow input{flex:1;min-width:0}.cmdmic{flex:none}.cmdout:empty{display:none}.cmdout{margin-top:8px}.cmdreply{font-weight:600;margin-bottom:6px}.cmdlist{display:grid;gap:8px;margin-bottom:8px}.cmdact{background:var(--mint);border-radius:10px;padding:8px 10px}.cmdstop{font-size:.9rem;color:var(--muted)}.cmderr{color:var(--red)}.cmdok{color:var(--forest);font-weight:600}
 .daysum{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 10px}
 /* Schedule: visits look like job cards (lawn tiers darker Basic -> Elite, other work blue, HOA / Commercial tinted) */
 .jl{border-left:5px solid var(--leaf)}.jl .jtype{display:inline-block;white-space:nowrap;margin:3px 0 4px;padding:2px 9px;border-radius:999px;font-size:.78rem;font-weight:700;background:#e2f3df;color:#1b552b;max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -1099,6 +1100,11 @@ html[data-theme="dark"] .row.client.archived{border-left-color:var(--dk52)}
 html[data-theme="dark"] .cwtitle{color:var(--dk15)}
 html[data-theme="dark"] #crewapp h2{color:var(--dk15)}
 html[data-theme="dark"] .calnav b{color:var(--dk15)}
+html[data-theme="dark"] .cmdbar{background:var(--dk8);border:1px solid var(--dk13)}
+html[data-theme="dark"] .cmdact{background:var(--dk10)}
+html[data-theme="dark"] .cmdstop{color:var(--dk9)}
+html[data-theme="dark"] .cmderr{color:var(--dk17)}
+html[data-theme="dark"] .cmdok{color:var(--dk15)}
 html[data-theme="dark"] .jl{border-left:5px solid var(--leaf)}
 html[data-theme="dark"] .jl .jtype{background:var(--dk89);color:var(--dk15)}
 html[data-theme="dark"] .jl.t-basic{border-left-color:var(--dk90)}
@@ -1446,7 +1452,7 @@ html[data-theme="dark"] :is(.exgrid thead th,.taxbox th,.ptable th){background:v
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=260"></script>
+<script src="app.js?v=261"></script>
 <script>if("serviceWorker"in navigator)addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{scope:"./"}).catch(function(){})});</script>
 </body>
 </html>

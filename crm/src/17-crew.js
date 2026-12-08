@@ -659,6 +659,20 @@ function renderCrewApp() {
       sum.appendChild(a);
     }
     body.appendChild(sum);
+    // command bar: "mark 112 and 118 Oak St done" (35-command-bar.js)
+    cmdBar(body, {
+      day: d,
+      crew: true,
+      es: crewLang === "es",
+      flash: takeCmdFlash(),
+      stops: rows.map(function (x) {
+        return { name: x.job_title, address: x.address, status: x.status, title: "", ref: x };
+      }),
+      after: function (msg) {
+        cmdFlash = msg;
+        renderCrewApp();
+      }
+    });
     rows.forEach(function (x, i) {
       var isDone = x.status === "done";
       var card = el("div", "pcard cwstop" + (isDone ? " isdone" : ""));
