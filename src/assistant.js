@@ -71,6 +71,8 @@ const RULES = `You are Foreman's assistant for Latta Corp of Central Florida, a 
 
 How to work:
 - Look things up with find and totals before answering or proposing changes. Never guess ids, names, amounts or dates: find them. Several lookups are fine.
+- One request often covers many clients: "Smith, Lopez and everything on Oak St are done", "all of Shingle Creek is done except 114", "Oak, Pine and Elm done, gate locked at 118 Oak". Handle every name in the same answer: one visit_done action can hold all their visit_ids (use separate actions only when they need different dates or notes). If one name matches nothing, still do the rest and say which one you couldn't find.
+- The open visits list below already has what you need to mark lawns done, skip or move them: use it directly instead of looking visits up, unless a visit you need isn't in it.
 - Questions ("who owes us money?", "how much did we spend on fuel in November?", "what's Zach's number?"): answer in reply, with the numbers.
 - Requests to change things: call finish with the actions. The person sees them and taps Confirm, so propose the complete change; don't ask "should I?". Ask a short question in reply (with no actions) only when it's truly ambiguous, for example two clients match and nothing tells them apart.
 - Each action has a label: one short line a person can check, with names and addresses, never ids ("Mark done: Smith, 112 Oak St (Dec 12)").
@@ -396,13 +398,18 @@ export function cleanFinish(input, todayStr) {
 // ---------- the conversation ----------
 const wd = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-export async function directory(reader) {
-  const [cl, pr, cc, cw, sv] = await Promise.all([
+export async function directory(reader, todayStr) {
+  const addD = (d, n) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
+  const [cl, pr, cc, cw, sv, vs, jb] = await Promise.all([
     reader.get("clients?select=id,name,nickname,last_name,company,type,account_no&archived=is.false&order=name.asc", 0, 499),
     reader.get("properties?select=id,client_id,label,address", 0, 1999),
     reader.get("client_contacts?select=client_id,name,role", 0, 1999),
     reader.get("crew?select=id,name,active", 0, 99),
     reader.get("services?select=id,name,active", 0, 199),
+    todayStr
+      ? reader.get(`visits?select=id,job_id,client_id,property_id,scheduled_date,status&scheduled_date=gte.${addD(todayStr, -21)}&scheduled_date=lte.${addD(todayStr, 7)}&or=(status.eq.scheduled,and(status.eq.done,scheduled_date.gte.${addD(todayStr, -2)}))&order=scheduled_date.asc`, 0, 299)
+      : { rows: [] },
+    reader.get("jobs?select=id,title&status=eq.active", 0, 999),
   ]);
   const props = pr.rows || [], cons = cc.rows || [];
   const lines = (cl.rows || []).map((c) => {
@@ -411,11 +418,18 @@ export async function directory(reader) {
     return `- ${c.name}${c.nickname ? ` "${c.nickname}"` : ""}${c.company ? `, ${c.company}` : ""} · ${c.type}${c.account_no ? ` · acct ${c.account_no}` : ""} [${c.id}]` +
       (ps.length ? `\n  properties: ${ps.join("; ")}` : "") + (people.length ? `\n  contacts: ${people.join(", ")}` : "");
   });
-  return (
+  const dir =
     `Active clients (id in brackets):\n${lines.join("\n") || "(none)"}\n\n` +
     `Crew: ${(cw.rows || []).filter((c) => c.active !== false).map((c) => `${c.name} [${c.id}]`).join(", ") || "(none)"}\n` +
-    `Services: ${(sv.rows || []).filter((s) => s.active !== false).map((s) => `${s.name} [${s.id}]`).join(", ") || "(none)"}`
-  );
+    `Services: ${(sv.rows || []).filter((s) => s.active !== false).map((s) => `${s.name} [${s.id}]`).join(", ") || "(none)"}`;
+  // open visits from 3 weeks back to a week ahead (plus ones done in the last 2 days, for undo), so marking lawns done needs no lookups
+  const cname = Object.fromEntries((cl.rows || []).map((c) => [c.id, c.name]));
+  const paddr = Object.fromEntries(props.map((p) => [p.id, p.address]));
+  const jt = Object.fromEntries((jb.rows || []).map((j) => [j.id, j.title]));
+  const wd3 = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  const vl = (vs.rows || []).map((v) => `[${v.id}] ${wd3(v.scheduled_date)} · ${cname[v.client_id] || "client"} · ${paddr[v.property_id] || ""}${jt[v.job_id] ? " · " + jt[v.job_id] : ""}${v.status === "done" ? " (done)" : ""}`);
+  const visits = `Open visits (scheduled, earliest first; ${todayStr ? "a date before today means overdue" : ""}):\n${vl.join("\n") || "(none)"}`;
+  return { dir, visits };
 }
 
 export function buildSystem(ctx) {
@@ -426,7 +440,8 @@ export function buildSystem(ctx) {
     `You're helping ${ctx.name || ctx.email} (${ctx.role}; email ${ctx.email}). "Me" / "remind me" means them.\n` +
     (screen.view ? `They're on the ${screen.view} screen${screen.day ? `, looking at ${wd(screen.day)} (${screen.day})` : ""}${screen.open ? `, with ${screen.open.kind} ${screen.open.id} open` : ""}. "This", "here" and "today's" can mean what's on that screen.\n` : "") +
     (ctx.categories && ctx.categories.length ? `Expense categories: ${ctx.categories.join(", ")}.\n` : "") +
-    (ctx.role !== "owner" ? "This person is office staff: personnel and pay are owner-only.\n" : "");
+    (ctx.role !== "owner" ? "This person is office staff: personnel and pay are owner-only.\n" : "") +
+    (ctx.visits ? `\n${ctx.visits}` : "");
   // the rules and the client list barely change, so both are cached (repeat requests read them at a tenth of the price)
   return [
     { type: "text", text: stat, cache_control: { type: "ephemeral" } },
@@ -510,7 +525,8 @@ export async function handleAssistant(request, env, deps, fetchImpl = fetch) {
     open: s.open && OPEN_KINDS.includes(s.open.kind) && uid(s.open.id) ? { kind: s.open.kind, id: uid(s.open.id) } : null,
   };
   const categories = (Array.isArray(d.categories) ? d.categories : []).slice(0, 60).map((c) => clip(c, 60)).filter(Boolean);
-  const system = buildSystem({ todayStr, email: user.email, name: st.name, role: st.role, screen, categories, directory: await directory(reader) });
+  const dirs = await directory(reader, todayStr);
+  const system = buildSystem({ todayStr, email: user.email, name: st.name, role: st.role, screen, categories, directory: dirs.dir, visits: dirs.visits });
   const r = await runAgent({ env, fetchImpl, reader, system, messages: buildMessages(d.history, text), todayStr, model: env.ASSISTANT_MODEL || ASSISTANT_MODEL });
   if (r.error) {
     console.log("assistant failed", r.status || "", String(r.error).slice(0, 200));
