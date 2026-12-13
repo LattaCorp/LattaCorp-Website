@@ -515,6 +515,7 @@ function markBilled(vs, b) {
 /* ---- One invoice in the side panel: what's owed at the top, a readable card of the lines, and only the buttons that
    fit where it stands (Record payment, Send or Send reminder, Preview). Edit, Copy link and Void are under More. ---- */
 function openInvoice(id) {
+  aiSeen("invoice", id);
   var inv = byId(invoices, id);
   if (!inv) return;
   var c = byId(clients, inv.client_id),

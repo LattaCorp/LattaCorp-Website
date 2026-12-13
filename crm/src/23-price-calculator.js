@@ -645,6 +645,7 @@ function openEstimateForm(cid, leadId, ex) {
    Preview. Approved: who signed and when, Make job, Share approval, Signed copy. More options (Client said yes/no,
    Reopen, Delete) are tucked under "More". ---- */
 function openEstimate(id) {
+  aiSeen("estimate", id);
   var e = byId(estimates, id);
   if (!e) return;
   markRespSeen(e);

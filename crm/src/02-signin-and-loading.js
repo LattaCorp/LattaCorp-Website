@@ -138,7 +138,7 @@ function load() {
     LATER = function () {
       return Promise.resolve({ data: null, error: null, later: true });
     };
-  Promise.all([
+  return Promise.all([
     sb.from("leads").select("*").order("created_at", { ascending: false }).limit(1000),
     sb.from("clients").select("*").order("name", { ascending: true }).limit(5000),
     sb.from("properties").select("*").order("created_at", { ascending: true }).limit(10000),
@@ -226,6 +226,9 @@ function load() {
       if (n) render();
     });
     loadZelle().then(render);
+    loadBank().then(function () {
+      if (!$("panel").querySelector("input:focus,textarea:focus")) render();
+    });
     startRespWatch();
     // the rest, in the background
     var keys = Object.keys(LQ);

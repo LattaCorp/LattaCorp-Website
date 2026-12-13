@@ -190,6 +190,7 @@
     res.textContent = "";
   }
   function run() {
+    if (aiMode) return; // the box is the Foreman AI prompt right now (37-ai-search.js)
     var t = toks(gs.value);
     lastQ = gs.value.trim();
     res.textContent = "";
@@ -522,6 +523,7 @@
     if (gs.value.trim()) run();
   });
   gs.addEventListener("keydown", function (e) {
+    if (aiMode) return;
     if (e.key === "Escape") {
       close();
       gs.blur();

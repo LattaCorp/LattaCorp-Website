@@ -510,6 +510,7 @@ function makeJobsFromLines(it, c, items, oneJob) {
 
 /* ---- lead detail ---- */
 function openLead(id) {
+  aiSeen("lead", id);
   var l = byId(leads, id);
   if (!l) return;
   var p = panel();
