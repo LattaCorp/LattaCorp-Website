@@ -1689,7 +1689,6 @@ export async function handleBank(request, env) {
     const s = await stripe(env, "POST", "financial_connections/sessions", {
       account_holder: { type: "customer", customer: cus },
       permissions: ["transactions"],
-      filters: { countries: ["US"] },
     });
     if (s.error) return json({ error: s.error.message }, 502);
     return json({ ok: true, client_secret: s.client_secret, pk: env.STRIPE_PUBLISHABLE_KEY, mode: stripeMode(env) });
