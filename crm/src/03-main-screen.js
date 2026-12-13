@@ -144,7 +144,7 @@ function render() {
     route: ["route", "Route check-off", stops],
     photos: ["photos", "Photos", 0],
     billing: ["billing", "Billing", invoices.filter(isOverdue).length, typeof zelleToMatch === "function" ? zelleToMatch().length : 0],
-    expenses: ["expenses", "Expenses", receiptsToEnter().length],
+    expenses: ["expenses", "Expenses", receiptsToEnter().length + (typeof bankToReview === "function" ? bankToReview().length : 0)],
     reports: ["reports", "Reports", 0],
     messages: ["messages", "Messages", typeof msgUnread === "function" ? msgUnread() : 0],
     forms: ["forms", "Forms", 0],

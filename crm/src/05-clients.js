@@ -242,6 +242,7 @@ function renderClients() {
    Portal, Archive and Delete are under More. The tab you were on is kept while you work on the client. ---- */
 var clientTab = {};
 function openClient(id) {
+  aiSeen("client", id);
   var c = byId(clients, id);
   if (!c) return;
   var pp = popPanel(),

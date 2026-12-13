@@ -3,6 +3,8 @@ import { stripe, stripeMode, verifyStripeSignature, cents, SURCHARGE_VERSION } f
 import { readEmail, looksLikeZelle, readZelle, fromBank, invoiceNumbers, findClients } from "./zelle.js";
 import { matchEmail } from "./portal-match.js";
 import { buildRequest, cleanActions, cleanStops, askClaude, MAX_TEXT } from "./command.js";
+import { fromStripe, decide } from "./bank.js";
+import { handleAssistant } from "./assistant.js";
 // Latta Corp website server code (Cloudflare Worker).
 // The static website is served automatically. This file only handles form submissions sent to /api/submit:
 // it emails them to the business through Resend. Settings: TO_EMAIL (wrangler.jsonc) and RESEND_API_KEY (a secret
@@ -658,6 +660,7 @@ const PUSH_EVENTS = {
   receipt: "Receipts uploaded by the crew",
   chat: "New messages",
   pay: "Payments received (Zelle and bank)",
+  bank: "Card charges to review (bank feed)",
 };
 const PUSH_SUBJECT = "mailto:Support@LattaCorpFL.com";
 async function vapidKeys(env) {
@@ -1294,6 +1297,7 @@ export async function handleStripeWebhook(request, env) {
           body: JSON.stringify({ invoice_id: md.invoice_id, client_id: md.client_id, payment_intent: o.payment_intent, amount: Number(o.amount_total || 0) / 100, status: "processing", source: "paynow" }) });
       if (o.payment_status === "paid") await recordAutopayPaid(env, { id: o.payment_intent, metadata: md });
     }
+    else if (ev.type === "financial_connections.account.refreshed_transactions" && o.id) await syncBank(env, { account: o.id });
     else if (ev.type === "setup_intent.succeeded" && o.id) await saveSetup(env, o.id, o.metadata || {});
     else if (ev.type === "payment_intent.succeeded") await recordAutopayPaid(env, o);
     else if (ev.type === "payment_intent.payment_failed") await recordAutopayFailed(env, o);
@@ -1574,6 +1578,150 @@ export async function handleZelleEmail(env, raw) {
   return { status: row.status, id: row.id };
 }
 
+// ---- Bank feed: card purchases from the business bank account, through Stripe Financial Connections ----
+// Read-only: Stripe shares the account's transactions; nothing can be paid or moved with this link.
+// Owners connect the account from Expenses > Bank feed. Stripe refreshes the transactions every day and tells us
+// by webhook (financial_connections.account.refreshed_transactions); the daily job also checks, as a backup.
+const bankPayment = (sub) => (sub === "credit_card" ? "Credit" : "Debit");
+export async function syncBank(env, opts = {}) {
+  const out = { added: 0, recorded: 0, linked: 0, ignored: 0, review: 0, errors: [] };
+  if (!env.STRIPE_SECRET_KEY || !env.SUPABASE_SECRET_KEY) return out;
+  let accts = await rows(env, "bank_accounts?status=eq.active&select=*");
+  if (opts.account) accts = accts.filter((a) => a.stripe_account === opts.account);
+  const fresh = new Set();
+  for (const a of accts) {
+    const back = etDay(new Date(Date.now() - 35 * 86400000));
+    const since = a.import_from > back ? a.import_from : back;
+    const gte = Math.floor(new Date(since + "T00:00:00Z").getTime() / 1000) - 86400;
+    const list = [];
+    let after, err = "";
+    for (let page = 0; page < 20; page++) {
+      const r = await stripe(env, "GET", "financial_connections/transactions", { account: a.stripe_account, limit: 100, transacted_at: { gte }, starting_after: after });
+      if (r.error) { err = r.error.message || "Stripe error"; break; }
+      list.push(...(r.data || []));
+      if (!r.has_more || !(r.data || []).length) break;
+      after = r.data[r.data.length - 1].id;
+    }
+    const mine = list.map((t) => fromStripe(t, a.id, etDay)).filter((t) => t && t.txn_date >= a.import_from);
+    const have = {};
+    for (let i = 0; i < mine.length; i += 40) {
+      const ids = mine.slice(i, i + 40).map((t) => t.stripe_txn);
+      for (const x of await rows(env, `bank_transactions?stripe_txn=in.(${ids.join(",")})&select=id,stripe_txn,status,bank_status,amount,description,txn_date`)) have[x.stripe_txn] = x;
+    }
+    const add = mine.filter((t) => !have[t.stripe_txn]);
+    if (add.length) {
+      const r = await sbRest(env, "bank_transactions?on_conflict=stripe_txn", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(add) });
+      if (r.ok) for (const x of (await r.json()) || []) { fresh.add(x.id); out.added++; }
+      else err = err || "Could not save the bank charges.";
+    }
+    for (const t of mine) {
+      const x = have[t.stripe_txn];
+      if (!x || x.status !== "review") continue;
+      if (x.bank_status !== t.bank_status || Number(x.amount) !== t.amount || x.description !== t.description || x.txn_date !== t.txn_date)
+        await sbRest(env, `bank_transactions?id=eq.${x.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ bank_status: t.bank_status, amount: t.amount, description: t.description, txn_date: t.txn_date }) });
+    }
+    if (err) out.errors.push(`${a.name || a.institution}: ${err}`);
+    await sbRest(env, `bank_accounts?id=eq.${a.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ last_sync_at: new Date().toISOString(), last_error: err.slice(0, 200) }) });
+  }
+  // charges waiting for review: rules, already-typed expenses, cancelled charges
+  const waiting = await rows(env, "bank_transactions?status=eq.review&select=*&order=txn_date.asc&limit=500");
+  if (waiting.length) {
+    const [rules, biz, allAccts, taken] = await Promise.all([
+      rows(env, "bank_rules?select=*&limit=2000"),
+      rows(env, "business?id=eq.1&select=bank_auto"),
+      rows(env, "bank_accounts?select=id,subcategory"),
+      rows(env, "bank_transactions?expense_id=not.is.null&select=expense_id&limit=20000"),
+    ]);
+    const from = etDay(new Date(new Date(waiting[0].txn_date + "T12:00:00Z").getTime() - 4 * 86400000));
+    const expenses = await rows(env, `expenses?spent_on=gte.${from}&select=id,spent_on,amount,vendor&limit=5000`);
+    const takenIds = taken.map((x) => x.expense_id);
+    const auto = ((biz[0] || {}).bank_auto) !== false;
+    for (const t of waiting) {
+      const acct = allAccts.find((a) => a.id === t.account_id) || {};
+      const d = decide(t, { rules, expenses, takenIds, auto, payment: bankPayment(acct.subcategory) });
+      if (!d) { if (t.bank_status === "posted") out.review++; continue; }
+      if (d.expense) {
+        const r = await sbRest(env, "expenses", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(d.expense) });
+        const e = r.ok ? ((await r.json()) || [])[0] : null;
+        if (!e) { out.review++; continue; }
+        d.expense_id = e.id;
+        expenses.push(e);
+      }
+      await sbRest(env, `bank_transactions?id=eq.${t.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: d.status, expense_id: d.expense_id || null, rule_id: d.rule_id || null, reason: d.reason.slice(0, 300) }) });
+      if (d.expense_id) takenIds.push(d.expense_id);
+      out[d.status]++;
+    }
+    const newWaiting = waiting.filter((t) => fresh.has(t.id) && t.bank_status === "posted").length - (out.recorded + out.linked + out.ignored);
+    if (newWaiting > 0 || out.recorded)
+      await notify(env, "bank", "Bank feed", [out.recorded ? `${out.recorded} recorded` : "", out.review ? `${out.review} card charge${out.review > 1 ? "s" : ""} to review` : ""].filter(Boolean).join(" · "), "/crm/?go=expenses");
+  }
+  return out;
+}
+
+export async function handleBank(request, env) {
+  if (!env.SUPABASE_SECRET_KEY) return json({ error: "The CRM key is not set up on the server." }, 500);
+  if (!env.STRIPE_SECRET_KEY) return json({ error: "Stripe is not connected yet (STRIPE_SECRET_KEY is missing in Cloudflare)." }, 500);
+  const email = await callerEmail(request, env);
+  const st = email ? await staffRow(env, email) : null;
+  if (!st) return json({ error: "Please sign in again." }, 401);
+  let d; try { d = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  const owner = st.role === "owner";
+  if (d.action === "sync") {
+    // ask the bank for anything new (allowed about once a day per account), then read what Stripe has
+    for (const a of await rows(env, "bank_accounts?status=eq.active&select=stripe_account"))
+      await stripe(env, "POST", `financial_connections/accounts/${a.stripe_account}/refresh`, { features: ["transactions"] });
+    return json({ ok: true, ...(await syncBank(env)) });
+  }
+  if (!owner) return json({ error: "Only an owner can connect or remove bank accounts." }, 403);
+  if (d.action === "connect") {
+    if (!env.STRIPE_PUBLISHABLE_KEY) return json({ error: "The Stripe publishable key (STRIPE_PUBLISHABLE_KEY) is missing in Cloudflare." }, 500);
+    const biz = (await rows(env, "business?id=eq.1&select=bank_customer,name"))[0] || {};
+    let cus = biz.bank_customer;
+    if (!cus) {
+      const c = await stripe(env, "POST", "customers", { name: `${biz.name || "Latta Corp"} (own bank feed)`, email: SUPPORT_EMAIL, metadata: { purpose: "bank_feed" } }, "bank-feed-customer");
+      if (c.error) return json({ error: c.error.message }, 502);
+      cus = c.id;
+      await sbRest(env, "business?id=eq.1", { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ bank_customer: cus }) });
+    }
+    const s = await stripe(env, "POST", "financial_connections/sessions", {
+      account_holder: { type: "customer", customer: cus },
+      permissions: ["transactions"],
+      filters: { countries: ["US"] },
+    });
+    if (s.error) return json({ error: s.error.message }, 502);
+    return json({ ok: true, client_secret: s.client_secret, pk: env.STRIPE_PUBLISHABLE_KEY, mode: stripeMode(env) });
+  }
+  if (d.action === "link") {
+    if (!/^fcsess_[A-Za-z0-9]+$/.test(String(d.session_id || ""))) return json({ error: "bad session" }, 400);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(d.import_from || "")) ? d.import_from : etDay();
+    const s = await stripe(env, "GET", `financial_connections/sessions/${d.session_id}`);
+    if (s.error) return json({ error: s.error.message }, 502);
+    const accts = (s.accounts && s.accounts.data) || [];
+    const saved = [];
+    for (const a of accts) {
+      const row = { stripe_account: a.id, institution: a.institution_name || "", name: a.display_name || "", last4: a.last4 || "", subcategory: a.subcategory || "", status: "active", import_from: from, last_error: "" };
+      const r = await sbRest(env, "bank_accounts?on_conflict=stripe_account", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify(row) });
+      if (r.ok) saved.push(((await r.json()) || [])[0]);
+      const sub = await stripe(env, "POST", `financial_connections/accounts/${a.id}/subscribe`, { features: ["transactions"] });
+      if (sub.error) console.log("bank subscribe failed", sub.error.message);
+    }
+    return json({ ok: true, accounts: saved.filter(Boolean) });
+  }
+  if (d.action === "remove") {
+    if (!UUID.test(String(d.id || ""))) return json({ error: "bad id" }, 400);
+    const a = (await rows(env, `bank_accounts?id=eq.${d.id}&select=*`))[0];
+    if (!a) return json({ error: "not found" }, 404);
+    await stripe(env, "POST", `financial_connections/accounts/${a.stripe_account}/unsubscribe`, { features: ["transactions"] });
+    await stripe(env, "POST", `financial_connections/accounts/${a.stripe_account}/disconnect`, {});
+    await sbRest(env, `bank_accounts?id=eq.${a.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "removed" }) });
+    return json({ ok: true });
+  }
+  return json({ error: "unknown action" }, 400);
+}
+
 // The daily job (and the owner's "Run now" button). Returns what it did.
 export async function runAutopay(env, opts = {}) {
   const out = { charged: 0, skipped: [], errors: [] };
@@ -1657,12 +1805,13 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runAutopay(env).catch((e) => console.log("autopay run failed", String(e))));
+    ctx.waitUntil(syncBank(env).catch((e) => console.log("bank sync failed", String(e))));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/health") {
       // Safe status check (shows whether the settings exist, never their values).
-      return json({ ok: true, emailKeySet: Boolean(env.RESEND_API_KEY), crmKeySet: Boolean(env.SUPABASE_SECRET_KEY), turnstileSet: Boolean(env.TURNSTILE_SECRET_KEY), stripeSet: Boolean(env.STRIPE_SECRET_KEY), stripeWebhookSet: Boolean(env.STRIPE_WEBHOOK_SECRET), stripePublishableSet: Boolean(env.STRIPE_PUBLISHABLE_KEY), commandKeySet: Boolean(env.ANTHROPIC_API_KEY), sendsTo: (env.TO_EMAIL || DEFAULT_TO) ? (env.TO_EMAIL || DEFAULT_TO).replace(/^(.).*(@.*)$/, "$1***$2") : null });
+      return json({ ok: true, emailKeySet: Boolean(env.RESEND_API_KEY), crmKeySet: Boolean(env.SUPABASE_SECRET_KEY), turnstileSet: Boolean(env.TURNSTILE_SECRET_KEY), stripeSet: Boolean(env.STRIPE_SECRET_KEY), stripeWebhookSet: Boolean(env.STRIPE_WEBHOOK_SECRET), stripePublishableSet: Boolean(env.STRIPE_PUBLISHABLE_KEY), commandKeySet: Boolean(env.ANTHROPIC_API_KEY), assistantModel: env.ASSISTANT_MODEL || "claude-haiku-5-5", sendsTo: (env.TO_EMAIL || DEFAULT_TO) ? (env.TO_EMAIL || DEFAULT_TO).replace(/^(.).*(@.*)$/, "$1***$2") : null });
     }
     if (url.pathname === "/api/submit") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
@@ -1675,6 +1824,14 @@ export default {
     if (url.pathname === "/api/command") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
       return handleCommand(request, env);
+    }
+    if (url.pathname === "/api/assistant") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+      return handleAssistant(request, env, { callerUser, staffRow, json, publishableKey: PUBLISHABLE_KEY, baseUrl: baseUrl(env) });
+    }
+    if (url.pathname === "/api/bank") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+      return handleBank(request, env);
     }
     if (url.pathname === "/api/team") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);

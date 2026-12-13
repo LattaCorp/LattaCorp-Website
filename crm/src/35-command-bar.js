@@ -1,8 +1,9 @@
 /* Command bar: type or say "mark everything on Oak St done", "mark 112 Oak done, gate was locked on 118",
    "move Shingle Creek to Friday", "remind me Tuesday to call Zach". The server asks the AI which stops and actions
    that means (src/command.js). Nothing changes until the person taps Confirm; then each change is saved with
-   their own login, the same way the Done / Skip / Move buttons save it. Shown on the Schedule day view (owners
-   and office) and on the crew's Route screen (crews can only complete, undo and add notes to their own stops). */
+   their own login, the same way the Done / Skip / Move buttons save it. Shown on the crew's Route screen (crews can
+   only complete, undo and add notes to their own stops). Owners and office use Foreman AI in the top search bar
+   instead (37-ai-search.js); applyStaff below is shared with it. */
 
 var CMD_ES = {
   "Tell Foreman what to do…": "Dile a Foreman qué hacer…",

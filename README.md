@@ -66,7 +66,9 @@ it rebuilds `crm/app.js` and bumps the version numbers so phones pick up the cha
 | Inventory | `24-inventory.js` |
 | Winter break, Reset schedule, re-spacing after a visit done on another day, Shift days, Catch up overdue | `33-schedule-tools.js` |
 | Open days (how busy each coming work day is; Schedule, Jobs, Leads, new-job form) | `34-open-days.js` |
-| Command bar ("mark everything on Oak St done") on the Schedule day view and the crew Route screen | `35-command-bar.js` (server side: `src/command.js`) |
+| Command bar ("mark everything on Oak St done") on the crew Route screen | `35-command-bar.js` (server side: `src/command.js`) |
+| Bank feed on the Expenses page (card purchases from the bank, rules, review) | `36-bank-feed.js` (server side: `src/bank.js` and `syncBank` in `src/worker.js`) |
+| Foreman AI: the ✨ button in the top search bar | `37-ai-search.js` (server side: `src/assistant.js`) |
 
 Screens, colors and layout (CSS) are in `crm/index.html`. `crm/sw.js` keeps the app installable and opening fast.
 Code style: formatted with Prettier (settings in `crm/src/.prettierrc`).
@@ -79,12 +81,24 @@ Code style: formatted with Prettier (settings in `crm/src/.prettierrc`).
 - Staff sign in with email and password (users in Supabase > Authentication > Users; public sign-ups off). Only emails in the `staff` table can see CRM data; Personnel is owners only.
 - Check status at `/api/health` (shows `crmKeySet: true` when the secret is set).
 
-### Command bar (AI)
-- Type or say a command on the Schedule day view (owners and office) or the crew Route screen. Foreman shows what it will change; nothing is saved until Confirm.
-- Crews: mark done, undo, add a note (only their own stops). Owners and office: also skip, move to another day, and add a to-do.
-- Notes go on the visit's client note, which prints on the invoice.
-- Uses Claude Haiku through the Claude API. Needs the secret `ANTHROPIC_API_KEY` in Cloudflare (Settings > Variables and Secrets > Secret); `/api/health` shows `commandKeySet: true` when it's there. Billing and the monthly spending limit are in the Claude Console.
-- `node test/command.test.mjs` checks the server side without calling the AI.
+### Foreman AI (✨ in the top search bar)
+- Owners and office: tap ✨ at the right of the search box and the box becomes the AI prompt (tap it again for normal search). Type or say anything: "mark everything on Oak St done", "who owes us money?", "what did we spend on fuel in November?", "add a weekly mowing job for the Lopez house at $45 starting Monday", "change Zach's phone to 407-555-0101", "bill Shingle Creek through Nov 30", "record a $120 Zelle from Smith for LC-0317". Follow-up questions keep the conversation ("and the one on Elm too"); **New chat** starts over.
+- The AI looks things up by itself, reading the database with the person's own login (so office staff can't see owner-only data). SSNs, birthdates and private links are never sent to it.
+- It can't change anything on its own: Foreman lists the proposed changes and nothing is saved until **Confirm**. Then the browser saves them the same way the buttons do (visits, jobs, invoices, payments, to-dos, calendar, expenses, clients, contacts, bank feed). Allowed tables and fields are listed in `WRITE` in `src/assistant.js`.
+- Uses Claude Haiku 5.5 through the Claude API (secret `ANTHROPIC_API_KEY`): about $0.003 a request, so even 20 requests every work day stays around $1.50 a month. The rules and client list are cached between requests to keep it there. For a bigger model, add a Cloudflare variable `ASSISTANT_MODEL` = `claude-sonnet-5-5` (about 10 times the cost). `/api/health` shows the model in use. Billing and the monthly spending limit are in the Claude Console.
+- Crews keep the simpler command bar on their Route screen (mark done, undo, notes; Claude Haiku).
+- `node test/assistant.test.mjs` and `node test/command.test.mjs` check the server side without calling the AI.
+
+### Bank feed (Expenses page)
+- Card purchases from the business bank account come in through Stripe Financial Connections (read-only). Stripe charges about $0.30 a month per bank for the daily transaction feed. Database: Stage 59.
+- Owners: Expenses > Bank feed > **Connect bank cards**, pick the day to start recording from, and sign in to the bank in Stripe's window. Live mode needs the Financial Connections registration done in the Stripe Dashboard (Settings > Financial Connections).
+- Every day (the 13:15 UTC job, plus Stripe's `financial_connections.account.refreshed_transactions` webhook, which must be ticked on the Stripe webhook endpoint) the website pulls new charges:
+  - a charge that matches a **rule** ("siteone landscape" = SiteOne, Supplies) becomes an expense on its own (switch in Rules);
+  - a charge already typed in from a receipt (same total within 3 days) is linked to it, so nothing is counted twice;
+  - everything else waits in the Bank feed box: **Add** (tick "Always" to make a rule), **Same as…** to link it, or **Ignore** (transfers, owner draws).
+  - Tap the **Bank feed** title to fold the box down to one line (remembered on that device); tap again to open it.
+- Money coming in is left out (Zelle payments are handled by Billing > Zelle). Pending charges wait until the bank posts them.
+- `node test/bank.test.mjs` checks it with a fake Stripe and database.
 
 ## Client portal (at `/portal/`)
 - Clients sign in with a one-time code emailed to them (no passwords; the code length is set in Supabase). The server (`src/worker.js`, `/api/portal/code`) only sends a

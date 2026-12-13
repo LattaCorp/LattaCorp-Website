@@ -371,6 +371,7 @@ function renderExpensesView() {
   tb.appendChild(btn("Paste from Excel", "btn alt", openExpPaste));
   setTimeout(function () {
     receiptInbox($("list"));
+    bankInbox($("list"));
   }, 0);
   if (expenses.length && !("tax" in expenses[0])) {
     var wn = el(

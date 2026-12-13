@@ -368,6 +368,7 @@ function renderJobs() {
 /* ---- job detail ---- */
 var jobTab = {};
 function openJob(id) {
+  aiSeen("job", id);
   var j = byId(jobs, id);
   if (!j) return;
   var c = byId(clients, j.client_id),
