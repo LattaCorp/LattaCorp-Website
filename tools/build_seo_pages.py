@@ -58,12 +58,16 @@ PAGES = [
  ("terms", "#/terms", "info", "Terms of Service",
   "Latta Corp's terms of service for lawn care and landscaping in Kissimmee, FL: quotes, deposits, payments, late fees, cancellations, guarantees and damage.",
   "Términos de servicio de Latta Corp para cuidado de césped y jardinería en Kissimmee, FL: cotizaciones, depósitos, pagos, cargos por atraso, cancelaciones, garantías y daños."),
+ ("privacy", "#/privacy", "info", "Privacy Policy",
+  "How Latta Corp of Central Florida collects, uses and protects your information: quotes, service records, payments through Stripe, the Client Portal and bank connections.",
+  "Cómo Latta Corp of Central Florida recopila, usa y protege su información: cotizaciones, registros de servicio, pagos con Stripe, el Portal de clientes y conexiones bancarias."),
  ("about", "#/about", "info", "About us",
   "Meet Matteo Latalladi and the Latta Corp crew: a locally owned lawn care company serving The Oaks, Kissimmee, Campbell and Upper Poinciana, FL.",
   "Conozca a Matteo Latalladi y al equipo de Latta Corp: una empresa local de cuidado de césped que atiende The Oaks, Kissimmee, Campbell y Upper Poinciana, FL."),
 ]
 TITLES = {  # page title (en, es) for every page
  "terms": ("Terms of Service | Latta Corp", "Términos de servicio | Latta Corp"),
+ "privacy": ("Privacy Policy | Latta Corp", "Política de privacidad | Latta Corp"),
  "services/lawn-care": ("Lawn Maintenance in Kissimmee, FL | Latta Corp", "Mantenimiento de césped en Kissimmee, FL | Latta Corp"),
  "services/tree-and-hedge-trimming": ("Tree and Hedge Trimming in Kissimmee, FL | Latta Corp", "Poda de árboles y setos en Kissimmee, FL | Latta Corp"),
  "services/mulching": ("Mulching in Kissimmee, FL | Latta Corp", "Mantillo (mulch) en Kissimmee, FL | Latta Corp"),

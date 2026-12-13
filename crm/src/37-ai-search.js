@@ -10,7 +10,7 @@ var aiMode = false,
   aiOpenRec = null;
 var AI_SVG =
   '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M10 2.5l1.6 4.6 4.6 1.6-4.6 1.6L10 14.9 8.4 10.3 3.8 8.7l4.6-1.6L10 2.5zm8 9l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6zM6.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/></svg>';
-var AI_PH = "Ask Foreman anything… “mark Oak St done”, “who owes us?”";
+var AI_PH = "Ask Foreman… “Smith, Lopez and Oak St are done”";
 
 // the record that's open in the side panel, so "this client" works
 function aiSeen(kind, id) {

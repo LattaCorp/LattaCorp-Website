@@ -1,6 +1,6 @@
 // node test/assistant.test.mjs — checks Foreman AI's server side without calling the real AI.
 import assert from "node:assert";
-import { buildQuery, cleanFinish, buildMessages, makeReader, runAgent, buildSystem, tools, handleAssistant, READ } from "../src/assistant.js";
+import { buildQuery, cleanFinish, buildMessages, makeReader, runAgent, buildSystem, tools, handleAssistant, READ, directory } from "../src/assistant.js";
 
 // ---- reading: only allowed tables and columns, private ones never ----
 let q = buildQuery({ table: "clients", where: [{ col: "name", op: "ilike", value: "oak st" }], limit: 500 });
@@ -132,5 +132,32 @@ assert.equal(ok.status, 200);
 const j = await ok.json();
 assert.equal(j.actions[0].type, "visit_done");
 assert(Object.keys(READ).length > 20);
+
+// ---- the open visits list comes with every request, so "Smith, Lopez and Oak St are done" needs no lookups ----
+const fakeReader = { get: async (path) => {
+  if (path.startsWith("clients")) return { rows: [{ id: "c1", name: "Smith, John", type: "residential" }, { id: "c2", name: "Lopez, Ana", type: "residential" }] };
+  if (path.startsWith("properties")) return { rows: [{ id: "p1", client_id: "c1", label: "Main", address: "112 Oak St" }, { id: "p2", client_id: "c2", label: "Main", address: "5 Pine Ave" }] };
+  if (path.startsWith("visits")) {
+    assert(path.includes("scheduled_date=gte.2026-11-22") && path.includes("scheduled_date=lte.2026-12-20"), path);
+    assert(path.includes("or=(status.eq.scheduled,and(status.eq.done,scheduled_date.gte.2026-12-11))"), path);
+    return { rows: [{ id: V1, job_id: "j1", client_id: "c1", property_id: "p1", scheduled_date: "2026-12-12", status: "scheduled" }, { id: V2, job_id: "j1", client_id: "c2", property_id: "p2", scheduled_date: "2026-12-15", status: "scheduled" }] };
+  }
+  if (path.startsWith("jobs")) return { rows: [{ id: "j1", title: "Biweekly mowing" }] };
+  return { rows: [] };
+} };
+const dirs = await directory(fakeReader, T);
+assert(dirs.dir.includes("Smith, John"));
+assert(dirs.visits.includes(`[${V1}] Sat, Dec 12 · Smith, John · 112 Oak St · Biweekly mowing`), dirs.visits);
+assert(dirs.visits.includes(`[${V2}] Tue, Dec 15 · Lopez, Ana · 5 Pine Ave`));
+const sys2 = buildSystem({ todayStr: T, email: "a", role: "owner", directory: dirs.dir, visits: dirs.visits });
+assert(sys2[2].text.includes("Open visits"), "visits go in the uncached part (they change all day)");
+assert(sys2[0].text.includes("One request often covers many clients"));
+// one call, both clients, no lookups
+const oneShot = async (url, opts) => String(url).includes("anthropic")
+  ? new Response(JSON.stringify({ content: [{ type: "tool_use", id: "f", name: "finish", input: { reply: "Marking Smith and Lopez done.", actions: [{ type: "visit_done", label: "Mark done: Smith (112 Oak St), Lopez (5 Pine Ave)", visit_ids: [V1, V2] }] } }] }))
+  : new Response("[]");
+const r3 = await runAgent({ env: { ANTHROPIC_API_KEY: "k" }, fetchImpl: oneShot, reader: makeReader(oneShot, "https://db", "pk", "t"), system: sys2, messages: buildMessages([], "smith and lopez are done"), todayStr: T, model: "m" });
+assert.deepEqual(r3.actions[0].visit_ids, [V1, V2]);
+assert.equal(r3.looked, 0);
 
 console.log("assistant tests passed");
