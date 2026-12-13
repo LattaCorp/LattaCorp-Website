@@ -10,6 +10,19 @@ var bankAccts = [],
   bankRules = [],
   bankErr = false,
   bankShown = 25;
+// the Bank feed box can be folded down to one line; remembered on this device
+function bankFolded() {
+  try {
+    return localStorage.getItem("lc-bank-folded") === "1";
+  } catch (e) {
+    return false;
+  }
+}
+function setBankFolded(on) {
+  try {
+    localStorage.setItem("lc-bank-folded", on ? "1" : "0");
+  } catch (e) {}
+}
 function loadBank() {
   return Promise.all([
     sb.from("bank_accounts").select("*").eq("status", "active").order("created_at", { ascending: true }),
@@ -233,8 +246,25 @@ function bankInbox(list) {
     list.insertBefore(box, list.firstChild);
     return;
   }
-  var todo = bankToReview();
-  head.appendChild(el("h3", null, "Bank feed" + (todo.length ? " · " + todo.length + " to review" : "")));
+  var todo = bankToReview(),
+    folded = bankFolded();
+  var tg = el("button", "banktoggle");
+  tg.type = "button";
+  tg.setAttribute("aria-expanded", folded ? "false" : "true");
+  tg.title = folded ? "Show the bank feed" : "Fold the bank feed away";
+  tg.appendChild(el("span", "bankchev", folded ? "▸" : "▾"));
+  tg.appendChild(el("h3", null, "Bank feed" + (todo.length ? " · " + todo.length + " to review" : "")));
+  tg.addEventListener("click", function () {
+    setBankFolded(!bankFolded());
+    bankInbox($("list"));
+  });
+  head.appendChild(tg);
+  if (folded) {
+    box.classList.add("folded");
+    box.appendChild(head);
+    list.insertBefore(box, list.firstChild);
+    return;
+  }
   var hb = el("span", "bankbtns");
   if (bankAccts.length)
     hb.appendChild(

@@ -65,9 +65,11 @@ assert.deepEqual(buildMessages(null, "x"), [{ role: "user", content: "x" }]);
 const sys = buildSystem({ todayStr: T, email: "matteo@x.com", name: "Matteo", role: "owner", screen: { view: "schedule", day: "2026-12-12" }, categories: ["Fuel"], directory: "Active clients" });
 assert(sys[0].text.includes("Foreman"));
 assert(sys[0].cache_control);
-assert(sys[1].text.includes("Sunday, December 13, 2026"));
-assert(sys[1].text.includes("Saturday, December 12, 2026"));
-assert(sys[1].text.includes("Expense categories: Fuel"));
+assert.equal(sys[1].text, "Active clients");
+assert(sys[1].cache_control, "the client list is cached too");
+assert(sys[2].text.includes("Sunday, December 13, 2026"));
+assert(sys[2].text.includes("Saturday, December 12, 2026"));
+assert(sys[2].text.includes("Expense categories: Fuel"));
 assert.deepEqual(tools().map((t) => t.name), ["find", "totals", "finish"]);
 
 // ---- a full run: the AI looks something up, then proposes a change ----

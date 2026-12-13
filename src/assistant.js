@@ -7,9 +7,9 @@
 // proposed changes, Foreman shows them, and nothing is saved until the person taps Confirm. Then the browser saves
 // each change with the person's own login, the same way the buttons do (see crm/src/35-command-bar.js).
 //
-// Needs the secret ANTHROPIC_API_KEY in Cloudflare. The model is ASSISTANT_MODEL (a Cloudflare variable) or Sonnet.
+// Needs the secret ANTHROPIC_API_KEY in Cloudflare. The model is ASSISTANT_MODEL (a Cloudflare variable) or Haiku.
 
-export const ASSISTANT_MODEL = "claude-sonnet-5-5";
+export const ASSISTANT_MODEL = "claude-haiku-5-5"; // about $0.003 a request; set ASSISTANT_MODEL=claude-sonnet-5-5 for the bigger model
 export const MAX_TEXT = 1500;
 const MAX_STEPS = 8;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -426,10 +426,11 @@ export function buildSystem(ctx) {
     `You're helping ${ctx.name || ctx.email} (${ctx.role}; email ${ctx.email}). "Me" / "remind me" means them.\n` +
     (screen.view ? `They're on the ${screen.view} screen${screen.day ? `, looking at ${wd(screen.day)} (${screen.day})` : ""}${screen.open ? `, with ${screen.open.kind} ${screen.open.id} open` : ""}. "This", "here" and "today's" can mean what's on that screen.\n` : "") +
     (ctx.categories && ctx.categories.length ? `Expense categories: ${ctx.categories.join(", ")}.\n` : "") +
-    (ctx.role !== "owner" ? "This person is office staff: personnel and pay are owner-only.\n" : "") +
-    `\n${ctx.directory}`;
+    (ctx.role !== "owner" ? "This person is office staff: personnel and pay are owner-only.\n" : "");
+  // the rules and the client list barely change, so both are cached (repeat requests read them at a tenth of the price)
   return [
     { type: "text", text: stat, cache_control: { type: "ephemeral" } },
+    { type: "text", text: ctx.directory || "(no clients)", cache_control: { type: "ephemeral" } },
     { type: "text", text: dyn },
   ];
 }

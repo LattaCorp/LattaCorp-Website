@@ -50,7 +50,7 @@ header{background:var(--forest);color:#fff;padding:env(safe-area-inset-top) 16px
 .gaiplan{margin:4px 0 8px}.gailist{display:grid;gap:6px;margin-bottom:8px}.gaiact{background:var(--mint);border-radius:10px;padding:7px 10px;font-size:.93rem}.gaiact.del{background:#fde8e6}
 .gaibtns{display:flex;gap:8px}
 .bankbox{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:4px 0 12px}
-.bankhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.bankhead h3{margin:0;flex:1 1 220px}.bankbtns{display:flex;gap:6px;flex-wrap:wrap}
+.bankhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.banktoggle{display:flex;align-items:center;gap:8px;flex:1 1 220px;background:none;border:0;padding:2px 0;cursor:pointer;color:inherit;text-align:left;font:inherit}.banktoggle h3{margin:0}.bankchev{color:var(--forest);width:14px;font-size:.9rem}.bankbox.folded{padding:6px 12px}.bankbtns{display:flex;gap:6px;flex-wrap:wrap}
 .banklist{display:grid;gap:8px;margin-top:8px}.bankrow{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .banktop{display:flex;gap:10px;align-items:baseline}.bankdesc{flex:1}.bankdate{color:var(--muted);font-size:.9rem;min-width:52px}.bankamt{font-weight:700}
 .bankrow .note{font-size:.85rem;word-break:break-word}.bankrow .qacts{margin-top:6px;flex-wrap:wrap}.bankok{color:var(--forest);font-weight:600;margin-top:6px}
@@ -881,6 +881,8 @@ html[data-theme="dark"] .gaimsg.ok{color:var(--dk11)}
 html[data-theme="dark"] .gaiact{background:var(--dk10)}
 html[data-theme="dark"] .gaiact.del{background:var(--dk18)}
 html[data-theme="dark"] .bankbox{background:var(--dk8);border:1px solid var(--dk15)}
+html[data-theme="dark"] .banktoggle{background:none;color:inherit}
+html[data-theme="dark"] .bankchev{color:var(--dk11)}
 html[data-theme="dark"] .bankrow{border:1px solid var(--dk15)}
 html[data-theme="dark"] .bankdate{color:var(--dk9)}
 html[data-theme="dark"] .bankok{color:var(--dk11)}
@@ -1489,7 +1491,7 @@ html[data-theme="dark"] :is(.exgrid thead th,.taxbox th,.ptable th){background:v
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=263"></script>
+<script src="app.js?v=264"></script>
 <script>if("serviceWorker"in navigator)addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{scope:"./"}).catch(function(){})});</script>
 </body>
 </html>
