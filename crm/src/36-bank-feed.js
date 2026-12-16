@@ -3,6 +3,7 @@
    - a charge that fits a rule ("SITEONE = SiteOne, Supplies") becomes an expense on its own;
    - a charge already typed in (same total within 3 days) is linked to that expense, so nothing is counted twice;
    - everything else waits here: Add it (and tick "Always" to make a rule), link it, or Ignore it.
+   - a Zelle, Venmo, Cash App or check to a person can go to Payroll instead (owners only, since pay is owner-only).
    The description cleanup and rule matching are the same as src/bank.js; keep the two in step. */
 
 var bankAccts = [],
@@ -73,6 +74,14 @@ function bankClean(desc) {
     .slice(0, 120);
 }
 function bankKey(desc) {
+  // "zelle payment" would fit every Zelle, so a Zelle rule looks for the person instead
+  var who = bankPayee(desc);
+  if (who)
+    return ("zelle " + who)
+      .toLowerCase()
+      .replace(/[^a-z0-9& ]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   return bankClean(desc)
     .toLowerCase()
     .replace(/[^a-z0-9& ]/g, " ")
@@ -82,6 +91,11 @@ function bankKey(desc) {
     })
     .slice(0, 2)
     .join(" ");
+}
+// who a Zelle went to: "Zelle payment to JERRY MILBRY for "gas"; Conf# abc" -> "JERRY MILBRY"
+function bankPayee(desc) {
+  var m = /^\s*zelle payment to\s+(.+?)\s*(?:\bfor\s+"|;|\bconf#|$)/i.exec(String(desc || "").replace(/\s+/g, " "));
+  return m ? m[1].trim() : "";
 }
 function bankRuleFor(desc) {
   var hay = " " + String(desc || "").toLowerCase().replace(/[^a-z0-9& ]/g, " ").replace(/\s+/g, " ") + " ",
@@ -231,6 +245,244 @@ function bankTxnById(id) {
     });
 }
 
+/* ---- employee pay: a Zelle (or Venmo, Cash App, check) to a person goes to Personnel > Payroll ---- */
+function bankPayMethod(t) {
+  var d = String(t.description || "");
+  if (/\bzelle\b/i.test(d)) return "zelle";
+  if (/\bvenmo\b/i.test(d)) return "venmo";
+  if (/\bcash ?app\b/i.test(d)) return "cashapp";
+  if (/^\s*check\s*#?\s*[\dx]+/i.test(d)) return "check";
+  return "";
+}
+function bankMemo(t) {
+  var m = /\bfor\s+"(.*?)"\s*(?:;|conf#|$)/i.exec(String(t.description || "").replace(/\s+/g, " "));
+  return m ? m[1].trim() : "";
+}
+function bankConf(t) {
+  var m = /conf#\s*([a-z0-9]+)/i.exec(String(t.description || ""));
+  return m ? m[1].toLowerCase() : "";
+}
+function bankPerson(t) {
+  function words(s) {
+    return String(s || "").toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  }
+  var w = words(bankPayee(t.description));
+  if (w.length < 2) return null;
+  var hits = people.filter(function (p) {
+    var n = words(p.full_name);
+    return n.length > 1 && n[0] === w[0] && n[n.length - 1] === w[w.length - 1];
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+// payroll entries already typed in for this payment: the same confirmation number in the note,
+// or (when the entry has no confirmation number) the same person and amount within 3 days
+function bankPaid(t) {
+  var conf = bankConf(t);
+  var byConf = conf
+    ? payRows.filter(function (r) {
+        return String(r.note || "").toLowerCase().split(/[^a-z0-9]+/).indexOf(conf) > -1;
+      })
+    : [];
+  if (byConf.length) return byConf;
+  var who = bankPerson(t);
+  if (!who) return [];
+  return payRows
+    .filter(function (r) {
+      return (
+        r.person_id === who.id &&
+        !/\b(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{9}\b/i.test(r.note || "") &&
+        Math.abs(Number(r.amount) - Number(t.amount)) < 0.005 &&
+        Math.abs(bankDay(r.paid_on) - bankDay(t.txn_date)) <= 3
+      );
+    })
+    .slice(0, 1);
+}
+// the starting split: "320 for you + 220 for ari" on a $540 Zelle to Jerry -> Jerry 320, Ari 220
+function bankPayLines(t) {
+  var who = bankPerson(t),
+    total = Number(t.amount),
+    lines = [],
+    sum = 0,
+    ok = true,
+    re = /\$?(\d+(?:\.\d{1,2})?)\s+for\s+([a-z]+)/gi,
+    memo = bankMemo(t),
+    m;
+  while ((m = re.exec(memo))) {
+    var w = m[2].toLowerCase(),
+      hits =
+        w === "you" || w === "u"
+          ? who
+            ? [who]
+            : []
+          : people.filter(function (p) {
+              return p.status !== "inactive" && String(p.full_name).toLowerCase().split(/\s+/)[0] === w;
+            });
+    if (hits.length !== 1) ok = false;
+    else lines.push({ id: hits[0].id, amount: Number(m[1]) });
+    sum += Number(m[1]);
+  }
+  if (ok && lines.length > 1 && Math.abs(sum - total) < 0.005) return lines;
+  return [{ id: who ? who.id : "", amount: total }];
+}
+function bankMarkPaid(t, names) {
+  return sb
+    .from("bank_transactions")
+    .update({ status: "recorded", reason: "Payroll: " + names })
+    .eq("id", t.id)
+    .then(function (r) {
+      if (r.error) return false;
+      t.status = "recorded";
+    });
+}
+function personName(id) {
+  return (byId(people, id) || {}).full_name || "Employee";
+}
+function bankPay(t, rows) {
+  // someone else may have handled it on another device
+  return sb
+    .from("bank_transactions")
+    .select("status")
+    .eq("id", t.id)
+    .then(function (c) {
+      if (c.error || !c.data || !c.data[0]) return "Could not save the payment.";
+      if (c.data[0].status !== "review") return "This payment was already handled. Press Refresh to update the list.";
+      return sb
+        .from("personnel_pay")
+        .insert(rows)
+        .select()
+        .then(function (r) {
+          if (r.error || !r.data || !r.data.length) return "Could not save the payment.";
+          payRows = r.data.concat(payRows);
+          repData = null;
+          return bankMarkPaid(
+            t,
+            rows
+              .map(function (x) {
+                return personName(x.person_id);
+              })
+              .join(", ")
+          ).then(function (bad) {
+            if (bad === false)
+              return "The pay was saved, but the bank line is still in the list. Use its “Already in Payroll” button, don't add it again.";
+          });
+        });
+    });
+}
+function openBankPay(t) {
+  var p = panel(),
+    total = Number(t.amount),
+    lines = [];
+  p.appendChild(el("h2", null, "Add to Payroll"));
+  p.appendChild(
+    el("p", "note", dlabel(t.txn_date) + " · " + m2(t.amount) + " · " + bankAcctName(bankAcct(t)) + "\n" + t.description)
+  ).style.whiteSpace = "pre-line";
+  var opts = [["", "Pick a person…"]].concat(
+    people
+      .filter(function (x) {
+        return x.status !== "inactive";
+      })
+      .map(function (x) {
+        return [x.id, x.full_name];
+      })
+  );
+  var host = el("div"),
+    left = el("div", "note");
+  p.appendChild(host);
+  function leftOver() {
+    var s = 0;
+    lines.forEach(function (l) {
+      s += Number(l.am.input.value) || 0;
+    });
+    return r2(total - s);
+  }
+  function tally() {
+    var d = leftOver();
+    left.textContent = !d ? "✓ Adds up to " + m2(total) : d > 0 ? m2(d) + " left to assign" : m2(-d) + " too much";
+  }
+  function addLine(id, amount) {
+    var who = byId(people, id),
+      o = who && who.status === "inactive" ? opts.concat([[who.id, who.full_name + " (former)"]]) : opts,
+      g = el("div", "grid2"),
+      l = { pe: fld("Employee", "select", id || "", o), am: fld("Amount ($)", "number", amount ? Number(amount).toFixed(2) : "") };
+    l.am.input.step = "0.01";
+    l.am.input.min = "0";
+    l.am.input.inputMode = "decimal";
+    l.am.input.addEventListener("input", tally);
+    g.appendChild(l.pe);
+    g.appendChild(l.am);
+    host.appendChild(g);
+    if (lines.length) {
+      // "Undo split", not "Remove": buttons named Remove are tucked under the panel's gear
+      var undo = btn("Undo split", "btn alt sm", function () {
+        lines.splice(lines.indexOf(l), 1);
+        g.remove();
+        undo.remove();
+        tally();
+      });
+      undo.style.margin = "0 8px 8px 0";
+      host.appendChild(undo);
+    }
+    lines.push(l);
+    tally();
+  }
+  bankPayLines(t).forEach(function (l) {
+    addLine(l.id, l.amount);
+  });
+  p.appendChild(
+    btn("+ Split with another person", "btn alt sm", function () {
+      addLine("", Math.max(0, leftOver()));
+    })
+  );
+  p.appendChild(left);
+  var pd = fld("Date paid", "date", String(t.txn_date).slice(0, 10)),
+    nt = fld("Note", "text", [bankConf(t), bankMemo(t)].filter(Boolean).join(" · "));
+  p.appendChild(pd);
+  p.appendChild(nt);
+  var acts = el("div", "acts");
+  var sv = btn("Save to Payroll", "btn", function () {
+    var bad = lines.some(function (l) {
+      return !l.pe.input.value || !(Number(l.am.input.value) > 0);
+    });
+    if (bad) return alert("Pick a person and an amount on every line.");
+    if (leftOver()) return alert("The amounts need to add up to " + m2(total) + ".");
+    if (!pd.input.value) return alert("Pick the date paid.");
+    sv.disabled = true;
+    // keep the confirmation number even if the note was rewritten: it is how a payment is spotted as already entered
+    var note = nt.input.value.trim(),
+      conf = bankConf(t);
+    if (conf && note.toLowerCase().indexOf(conf) < 0) note = [conf, note].filter(Boolean).join(" · ");
+    bankPay(
+      t,
+      lines.map(function (l) {
+        return {
+          person_id: l.pe.input.value,
+          paid_on: pd.input.value,
+          amount: Number(l.am.input.value),
+          rate: (byId(people, l.pe.input.value) || {}).hourly_rate || null,
+          method: bankPayMethod(t) || "zelle",
+          note: note
+        };
+      })
+    ).then(
+      function (msg) {
+        if (msg) alert(msg);
+        if (msg === "Could not save the payment.") {
+          sv.disabled = false;
+          return;
+        }
+        closeDetail();
+        render();
+      },
+      function () {
+        sv.disabled = false;
+        alert("Could not save the payment.");
+      }
+    );
+  });
+  acts.appendChild(sv);
+  p.appendChild(acts);
+}
+
 /* ---- the box on the Expenses page ---- */
 function bankInbox(list) {
   [].forEach.call(document.querySelectorAll(".bankbox"), function (x) {
@@ -353,8 +605,34 @@ function bankRow(t) {
         })
       );
     });
+  // money sent to a person: Payroll comes first, unless the memo says it was for gas, supplies...
+  var canPay = isOwner() && !persErr && people.length && bankPayMethod(t),
+    paid = canPay ? bankPaid(t) : [],
+    notPay = /\b(gas|fuel|diesel|reimburse\w*|supplies|materials?|parts)\b/i.test(bankMemo(t)),
+    payFirst = canPay && !notPay;
+  if (paid.length)
+    acts.appendChild(
+      btn("Already in Payroll · " + personName(paid[0].person_id) + " " + dshort(paid[0].paid_on), "btn sm", function () {
+        var names = paid
+          .map(function (r) {
+            return personName(r.person_id);
+          })
+          .join(", ");
+        bankMarkPaid(t, names).then(function (bad) {
+          if (bad === false) alert("Could not save.");
+          render();
+        });
+      })
+    );
+  // hidden once payroll already covers the whole payment under its confirmation number, so it can't be paid twice
+  if (canPay && !(paid.length && sumAmt(paid) >= Number(t.amount) - 0.005 && bankConf(t) && String(paid[0].note || "").toLowerCase().indexOf(bankConf(t)) > -1))
+    acts.appendChild(
+      btn("Payroll", payFirst && !paid.length ? "btn sm" : "btn alt sm", function () {
+        openBankPay(t);
+      })
+    );
   acts.appendChild(
-    btn("Add", "btn sm", function () {
+    btn(canPay ? "Expense" : "Add", payFirst ? "btn alt sm" : "btn sm", function () {
       openBankAdd(t);
     })
   );
@@ -388,7 +666,7 @@ function openBankAdd(t) {
   p.appendChild(vd);
   p.appendChild(ct);
   p.appendChild(nt);
-  var al = checkRow("Always record charges like this on their own", !bankRuleFor(t.description));
+  var al = checkRow("Always record charges like this on their own", !bankPayMethod(t) && !bankRuleFor(t.description));
   var mk = fld("Look for these words in the bank description", "text", bankKey(t.description));
   p.appendChild(al);
   p.appendChild(mk);
