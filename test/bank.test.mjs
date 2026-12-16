@@ -9,6 +9,7 @@ assert.equal(cleanDesc("PURCHASE 1203 WAWA #5321 ST CLOUD FL"), "Wawa St Cloud")
 assert.equal(cleanDesc("CHECKCARD 1201 THE HOME DEPOT #6318 KISSIMMEE FL XXXX1234"), "The Home Depot Kissimmee");
 assert.equal(ruleKey("CHECKCARD 1205 SITEONE LANDSCAPE 00123 KISSIMMEE FL"), "siteone landscape");
 assert.equal(ruleKey("PURCHASE 1203 WAWA #5321"), "wawa");
+assert.equal(ruleKey('Zelle payment to    JANE DOE   for   "gas money";   Conf# abc123xyz'), "zelle jane doe", "never just 'zelle payment'");
 
 // rules: every word must be there; the longest rule wins
 const rules = [

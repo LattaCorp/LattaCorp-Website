@@ -96,6 +96,7 @@ Code style: formatted with Prettier (settings in `crm/src/.prettierrc`).
   - a charge that matches a **rule** ("siteone landscape" = SiteOne, Supplies) becomes an expense on its own (switch in Rules);
   - a charge already typed in from a receipt (same total within 3 days) is linked to it, so nothing is counted twice;
   - everything else waits in the Bank feed box: **Add** (tick "Always" to make a rule), **Same as…** to link it, or **Ignore** (transfers, owner draws).
+  - money sent to a person (Zelle, Venmo, Cash App, check) also has **Payroll** (owners only): it saves to Personnel > Payroll instead of Expenses, and one payment can be split between people. If the confirmation number is already in a payroll note, it shows **Already in Payroll** instead.
   - Tap the **Bank feed** title to fold the box down to one line (remembered on that device); tap again to open it.
 - Money coming in is left out (Zelle payments are handled by Billing > Zelle). Pending charges wait until the bank posts them.
 - `node test/bank.test.mjs` checks it with a fake Stripe and database.

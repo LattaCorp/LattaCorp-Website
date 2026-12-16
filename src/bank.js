@@ -23,7 +23,10 @@ export function cleanDesc(desc) {
 }
 
 // the words a new rule looks for: the first two real words ("siteone landscape"), or one if that's all there is
+// (a Zelle uses the person's name: "zelle payment" would fit every Zelle)
 export function ruleKey(desc) {
+  const z = /^\s*zelle payment to\s+(.+?)\s*(?:\bfor\s+"|;|\bconf#|$)/i.exec(String(desc || "").replace(/\s+/g, " "));
+  if (z) return `zelle ${z[1]}`.toLowerCase().replace(/[^a-z0-9& ]/g, " ").replace(/\s+/g, " ").trim();
   const words = cleanDesc(desc).toLowerCase().replace(/[^a-z0-9& ]/g, " ").split(/\s+/).filter((w) => w.length >= 2);
   return words.slice(0, 2).join(" ");
 }
